@@ -1059,6 +1059,23 @@ ExprResult Sema::ActOnCXXReflectExpr(SourceLocation OpLoc,
   }
 
   NamedDecl *ND = Found.getRepresentativeDecl();
+  // [class.qual]/2: in a lookup in which function names are not ignored, the
+  // name specified after a nested-name-specifier that nominates a class C, if
+  // it is the injected-class-name of C, names the constructor of C. The
+  // constructors form an overload set for which '&C::C' is ill-formed
+  // ([expr.reflect]/7.2).
+  if (auto *RD = dyn_cast<CXXRecordDecl>(ND);
+      RD && RD->isInjectedClassName() && SS.isNotEmpty()) {
+    // The injected-class-name is a declaration of its own that shares the
+    // type of the class, so compare the types.
+    const Type *T = SS.getScopeRep()->getAsType();
+    if (T && Context.hasSameUnqualifiedType(QualType(T, 0),
+                                            Context.getTypeDeclType(RD))) {
+      Diag(NameInfo.getBeginLoc(), diag::err_reflect_constructor)
+          << QualType(T, 0) << Id.getSourceRange();
+      return ExprError();
+    }
+  }
 
   if (auto *USD = dyn_cast<UsingShadowDecl>(ND)) {
     if (getLangOpts().EntityProxyReflection)
@@ -1703,6 +1720,12 @@ QualType Sema::BuildReflectionSpliceType(SourceLocation TypenameKWLoc,
       Diag(Splice->getBeginLoc(),
            diag::err_unexpected_reflection_kind_in_splice) << 0;
     return QualType();
+  } else if (Splice->isSpecialization()) {
+    // [basic.splice]/2: the splice-specifier of a
+    // splice-specialization-specifier shall designate a template.
+    Diag(Splice->getBeginLoc(), diag::err_splice_specialization_not_template)
+        << Splice->getSourceRange();
+    return QualType();
   } else {
     ReflectedTy = Refl.getReflectedType();
   }
@@ -1839,6 +1862,12 @@ ExprResult Sema::BuildReflectionSpliceExpr(SourceLocation TemplateKWLoc,
           VD && CheckSpliceVar(*this, VD, Splice->getSourceRange()))
         return ExprError();
       auto * VD = normalizeSplicedMemberDecl(cast<ValueDecl>(TheDecl));
+
+      // A splice-expression refers to the designated entity like an
+      // id-expression does, so a deleted function ([dcl.fct.def.delete]) or an
+      // unavailable entity cannot be used through it.
+      if (DiagnoseUseOfDecl(VD, Splice->getBeginLoc()))
+        return ExprError();
 
       // Create a new DeclRefExpr, since the operand of the reflect expression
       // was parsed in an unevaluated context (but a splice expression is not
@@ -2044,6 +2073,12 @@ DeclContext *Sema::TryFindDeclContextOf(SpliceSpecifier *Splice) {
 
   switch (Refl.getReflectionKind()) {
   case ReflectionKind::Type: {
+    if (Splice->isSpecialization()) {
+      Diag(Splice->getBeginLoc(), diag::err_splice_specialization_not_template)
+          << Splice->getSourceRange();
+      return nullptr;
+    }
+
     QualType QT = Refl.getReflectedType();
     if (auto *RD = QT->getAsTagDecl())
       return RD;
