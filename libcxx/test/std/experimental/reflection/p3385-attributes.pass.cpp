@@ -95,6 +95,21 @@ consteval bool testMultipleDecl() {
   return true;
 }
 
+// Same attribute-token, distinct arguments, across enum redeclarations.
+enum class [[nodiscard("A")]] ErrorCode;
+enum class [[nodiscard("B")]] ErrorCode;
+enum class [[nodiscard("A")]] ErrorCode;
+enum class [[nodiscard]] ErrorCode {
+  Error
+};
+consteval bool testMultipleDeclDistinctArguments() {
+  static_assert(attributes_of(^^ErrorCode).size() == 3);
+  static_assert(std::meta::has_attribute(^^ErrorCode, ^^[[nodiscard("A")]]));
+  static_assert(std::meta::has_attribute(^^ErrorCode, ^^[[nodiscard("B")]]));
+  static_assert(std::meta::has_attribute(^^ErrorCode, ^^[[nodiscard]]));
+  return true;
+}
+
 consteval bool testHasAttr() {
   static_assert(
        std::meta::has_attribute(^^Foo, stdAttr)

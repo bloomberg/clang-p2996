@@ -1907,7 +1907,7 @@ static const ParsedAttr* toSyntacticForm(const Attr* val, ASTContext * C) {
 
 llvm::SmallVector<const Attr*, 8> static collectCxx11Attrs(const Decl *D, ASTContext *C) {
   llvm::SmallVector<const Attr*, 8> Result;
-  llvm::SmallSet<unsigned, 8> SeenKinds;
+  llvm::SmallSet<llvm::FoldingSetNodeID, 8> SeenProfiles;
   for (const Decl *RD : D->redecls()) {
     if (!RD->hasAttrs()) {
       continue;
@@ -1916,12 +1916,17 @@ llvm::SmallVector<const Attr*, 8> static collectCxx11Attrs(const Decl *D, ASTCon
       if (!isAttributeWithReflectableVariant(A->getParsedKind())) {
         continue;
       }
-      // Transform to syntactic form, to APValue, in order to profile
-      // We dedup based on the profiled value
+      // Transform to syntactic form, to APValue, in order to profile.
+      // We dedup on the full profile (namespace and arguments included):
+      // equal hashes do not imply equal profiles.
       const ParsedAttr* syntactic = toSyntacticForm(A, C);
+      // An attribute we cannot reconstruct cannot be reflected either.
+      if (!syntactic) {
+        continue;
+      }
       llvm::FoldingSetNodeID profile;
       syntactic->profile(profile, true, true);
-      if (SeenKinds.insert(profile.ComputeHash()).second) {
+      if (SeenProfiles.insert(profile).second) {
         Result.push_back(A);
       }
     }
@@ -2167,6 +2172,7 @@ bool has_attribute(APValue &Result, ASTContext &C,
     for (const auto * val : cxx11Attrs) {
       assert(val);
       const ParsedAttr * recoveredAttr = toSyntacticForm(val, &C);
+      assert(recoveredAttr && "collectCxx11Attrs only returns reconstructible attributes");
       llvm::FoldingSetNodeID recoveredAttrID;
       recoveredAttr->profile(recoveredAttrID, isContributingNamespace, isContributingArgument);
       if (recoveredAttrID == providedAttrID) {
