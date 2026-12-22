@@ -161,8 +161,14 @@ consteval auto is_user_provided(info) -> bool;
 consteval auto is_user_declared(info) -> bool;
 
 // define_aggregate
-struct data_member_options;
-consteval auto data_member_spec(info class_type,
+struct data_member_options {
+  struct name_type;                      // exposition only
+  optional<name_type> name;
+  optional<int> alignment;
+  optional<int> bit_width;
+  bool no_unique_address = false;
+};
+consteval auto data_member_spec(info type,
                                 data_member_options = {}) -> info;
 template <reflection_range R = initializer_list<info>>
   consteval auto define_aggregate(info class_type, R &&members) -> info;
@@ -172,7 +178,7 @@ struct member_offset {
   ptrdiff_t bytes;
   ptrdiff_t bits;
 
-  constexpr size_t total_bits() const;
+  constexpr ptrdiff_t total_bits() const;
   auto operator<=>(member_offset const&) const = default;
 };
 consteval auto offset_of(info) -> member_offset;
@@ -195,7 +201,7 @@ consteval auto is_enum_type(info) -> bool;
 consteval auto is_union_type(info) -> bool;
 consteval auto is_class_type(info) -> bool;
 consteval auto is_function_type(info) -> bool;
-consetval auto is_reflection_type(info) -> bool;
+consteval auto is_reflection_type(info) -> bool;
 
 // composite type categories
 consteval auto is_reference_type(info) -> bool;
@@ -240,7 +246,7 @@ consteval auto is_swappable_type(info) -> bool;
 consteval auto is_destructible_type(info) -> bool;
 
 template <reflection_range R = initializer_list<info>>
-  consteval auto type_is_trivially_constructible(info, R &&args) -> bool;
+  consteval auto is_trivially_constructible_type(info, R &&args) -> bool;
 consteval auto is_trivially_default_constructible_type(info) -> bool;
 consteval auto is_trivially_copy_constructible_type(info) -> bool;
 consteval auto is_trivially_move_constructible_type(info) -> bool;
@@ -271,8 +277,8 @@ consteval auto has_virtual_destructor(info) -> bool;
 
 consteval auto has_unique_object_representations(info) -> bool;
 
-consteval auto reference_constructs_from_temporary(info) -> bool;
-consteval auto reference_converts_from_temporary(info) -> bool;
+consteval auto reference_constructs_from_temporary(info dst, info src) -> bool;
+consteval auto reference_converts_from_temporary(info dst, info src) -> bool;
 
 // type property queries
 consteval auto rank(info) -> size_t;
@@ -280,11 +286,13 @@ consteval auto extent(info type, unsigned i) -> size_t;
 
 // type relations
 consteval auto is_same_type(info, info) -> bool;
-consteval auto is_base_of_type(info, info) -> bool;
+consteval auto is_base_of_type(info base, info derived) -> bool;
+consteval auto is_virtual_base_of_type(info base, info derived) -> bool;
 consteval auto is_convertible_type(info, info) -> bool;
 consteval auto is_nothrow_convertible_type(info, info) -> bool;
 consteval auto is_layout_compatible_type(info, info) -> bool;
-consteval auto is_pointer_interconvertible_base_of_type(info, info) -> bool;
+consteval auto is_pointer_interconvertible_base_of_type(info base,
+                                                        info derived) -> bool;
 
 template <reflection_range R = initializer_list<info>>
   consteval auto is_invocable_type(info type, R &&args) -> bool;
@@ -348,7 +356,7 @@ consteval auto is_entity_proxy(info) -> bool;
 
 // function parameters (P3096)
 consteval auto parameters_of(info) -> vector<info>;
-consteval auto has_ellipsis_parameter(info) -> bool;
+consteval auto is_vararg_function(info) -> bool;
 consteval auto has_default_argument(info) -> bool;
 consteval auto is_explicit_object_parameter(info) -> bool;
 consteval auto is_function_parameter(info) -> bool;
@@ -356,8 +364,8 @@ consteval auto return_type_of(info) -> info;
 consteval auto variable_of(info) -> info;
 
 // annotations (P3394)
-consteval auto annotations_of(info) -> vector<info>;
-consteval auto annotations_of(info, info) -> vector<info>;
+consteval auto annotations_of(info item) -> vector<info>;
+consteval auto annotations_of_with_type(info item, info type) -> vector<info>;
 template <typename T>
   consteval auto annotation_of_type(info) -> optional<info>;
 consteval auto is_annotation(info) -> bool;
@@ -370,7 +378,7 @@ consteval auto attribute_namespace_of(info r) -> string_view;
 consteval auto attribute_token_of(info r) -> string_view;
 consteval auto has_attribute_namespace(info r) -> bool;
 
-// modeling access control (P3547)
+// access control context ([meta.reflection.access.context])
 struct access_context {
   access_context() = delete;
 
@@ -381,10 +389,7 @@ struct access_context {
   static consteval auto unprivileged() noexcept -> access_context;
   static consteval auto unchecked() noexcept -> access_context;
 
-  consteval auto via(info) const -> access_context;
-
-  // define_enum
-  // ...
+  consteval auto via(info cls) const -> access_context;
 };
 
 consteval auto is_accessible(info r, access_context ctx) -> bool;
@@ -910,9 +915,9 @@ consteval auto has_identifier(info r) -> bool {
 // Returns the string representation of the operator.
 consteval auto symbol_of(operators op) -> string_view {
   static constexpr string_view op_names[45] = {
-      {}, "new", "delete", "new[]", "delete[]", "coawait", "()", "[]", "->",
+      {}, "new", "delete", "new[]", "delete[]", "co_await", "()", "[]", "->",
       "->*", "~", "!", "+", "-", "*", "/", "%", "^", "&", "|", "=", "+=", "-=",
-      "*=", "/=", "%=", "^", "&=", "|=", "==", "!=", "<", ">", "<=", ">=",
+      "*=", "/=", "%=", "^=", "&=", "|=", "==", "!=", "<", ">", "<=", ">=",
       "<=>", "&&", "||", "<<", ">>", "<<=", ">>=", "++", "--", ","
   };
   return op_names[int(op)];
@@ -920,10 +925,10 @@ consteval auto symbol_of(operators op) -> string_view {
 
 consteval auto u8symbol_of(operators op) -> u8string_view {
   static constexpr u8string_view op_names[45] = {
-      {}, u8"new", u8"delete", u8"new[]", u8"delete[]", u8"coawait", u8"()",
+      {}, u8"new", u8"delete", u8"new[]", u8"delete[]", u8"co_await", u8"()",
       u8"[]", u8"->", u8"->*", u8"~", u8"!", u8"+", u8"-", u8"*", u8"/", u8"%",
       u8"^", u8"&", u8"|", u8"=", u8"+=", u8"-=", u8"*=", u8"/=", u8"%=",
-      u8"^", u8"&=", u8"|=", u8"==", u8"!=", u8"<", u8">", u8"<=", u8">=",
+      u8"^=", u8"&=", u8"|=", u8"==", u8"!=", u8"<", u8">", u8"<=", u8">=",
       u8"<=>", u8"&&", u8"||", u8"<<", u8">>", u8"<<=", u8">>=", u8"++",
       u8"--", u8","
   };
@@ -1055,21 +1060,24 @@ consteval auto is_final(info r) -> bool {
   return __metafunction(detail::__metafn_is_final, r);
 }
 
-class access_context {
+// Returns whether the reflected entity is a type.
+consteval auto is_type(info r) -> bool {
+  return __metafunction(detail::__metafn_is_type, r);
+}
+
+// Represents a scope (namespace, class, or function) from which accessibility
+// queries are performed, together with a designating class, if any
+// ([meta.reflection.access.context]).
+struct access_context {
+private:
   consteval access_context(info scope, info designating_class) noexcept
-      : d_scope{scope}, d_designating_class{designating_class} { }
+      : __scope{scope}, __designating_class{designating_class} { }
 
 public:
-  const info d_scope;
-  const info d_designating_class;
+  access_context() = delete;
 
-  consteval access_context() = delete;
-
-  consteval access_context(const access_context &) noexcept = default;
-  consteval access_context(access_context &&) noexcept = default;
-
-  consteval info scope() const { return d_scope; }
-  consteval info designating_class() const { return d_designating_class; }
+  consteval info scope() const { return __scope; }
+  consteval info designating_class() const { return __designating_class; }
 
   [[clang::instantiation_dependent]]
   static consteval access_context current() noexcept {
@@ -1084,12 +1092,25 @@ public:
     return access_context{info{}, info{}};
   }
 
-  consteval access_context via(info new_designating_class) const {
-    if (!is_class_type(new_designating_class))
-      throw "designating class must be a reflection of a class type";
+  // Returns an access_context with the same scope whose designating class is
+  // 'cls', which must be either the null reflection or a reflection of a
+  // complete class type ([meta.reflection.access.context]/10-11).
+  consteval access_context via(info cls) const {
+    if (cls != info{} &&
+        (!is_type(cls) || !is_class_type(cls) || !is_complete_type(cls)))
+      throw "designating class must be the null reflection or a reflection of "
+            "a complete class type";
 
-    return access_context{d_scope, new_designating_class};
+    return access_context{__scope, cls};
   }
+
+  // Exposition-only data members. They are public because
+  // [meta.reflection.access.context]/3 requires access_context to be a
+  // structural type, which the compiler only grants to classes whose
+  // non-static data members are all public. Keep their order: the value is
+  // built positionally in 'current()'.
+  info __scope;
+  info __designating_class;
 };
 
 consteval auto is_accessible(info r, access_context ctx) -> bool {
@@ -1310,11 +1331,6 @@ consteval auto is_function(info r) -> bool {
   return __metafunction(detail::__metafn_is_function, r);
 }
 
-// Returns whether the reflected entity is a type.
-consteval auto is_type(info r) -> bool {
-  return __metafunction(detail::__metafn_is_type, r);
-}
-
 // Returns true if the reflected entity is a type alias.
 consteval auto is_type_alias(info r) -> bool {
   return is_type(r) && __metafunction(detail::__metafn_is_alias, r);
@@ -1504,7 +1520,7 @@ struct member_offset {
   ptrdiff_t bytes;
   ptrdiff_t bits;
 
-  constexpr auto total_bits() -> ptrdiff_t {
+  constexpr auto total_bits() const -> ptrdiff_t {
     return bytes * CHAR_BIT + bits;
   }
 
@@ -1680,7 +1696,7 @@ consteval auto is_scoped_enum_type(info r) -> bool {
 }
 
 template <reflection_range R = initializer_list<info>>
-consteval auto is_constructible_type(info type, R &&type_args) {
+consteval auto is_constructible_type(info type, R &&type_args) -> bool {
   vector<info> args(from_range, type_args);
   args.insert(args.begin(), type);
 
@@ -1724,7 +1740,7 @@ consteval auto is_destructible_type(info r) -> bool {
 }
 
 template <reflection_range R = initializer_list<info>>
-consteval auto is_trivially_constructible_type(info type, R &&type_args) {
+consteval auto is_trivially_constructible_type(info type, R &&type_args) -> bool {
   vector<info> args(from_range, type_args);
   args.insert(args.begin(), type);
 
@@ -1763,7 +1779,7 @@ consteval auto is_trivially_destructible_type(info r) -> bool {
 }
 
 template <reflection_range R = initializer_list<info>>
-consteval auto is_nothrow_constructible_type(info type, R &&type_args) {
+consteval auto is_nothrow_constructible_type(info type, R &&type_args) -> bool {
   vector<info> args(from_range, type_args);
   args.insert(args.begin(), type);
 
@@ -1806,10 +1822,9 @@ consteval auto is_nothrow_destructible_type(info r) -> bool {
   return extract<bool>(substitute(^^is_nothrow_destructible_v, {r}));
 }
 
-// TODO(P2996): Not yet implemented in libc++.
-/*consteval auto is_implicit_lifetime_type(info r) -> bool {
+consteval auto is_implicit_lifetime_type(info r) -> bool {
   return extract<bool>(substitute(^^is_implicit_lifetime_v, {r}));
-}*/
+}
 
 consteval auto has_virtual_destructor(info r) -> bool {
   return extract<bool>(substitute(^^has_virtual_destructor_v, {r}));
@@ -1819,16 +1834,16 @@ consteval auto has_unique_object_representations(info r) -> bool {
   return extract<bool>(substitute(^^has_unique_object_representations_v, {r}));
 }
 
-// TODO(P2996): Not yet implemented in libc++.
-/*consteval auto reference_constructs_from_temporary(info r) -> bool {
+consteval auto reference_constructs_from_temporary(info dst,
+                                                   info src) -> bool {
   return extract<bool>(substitute(^^reference_constructs_from_temporary_v,
-                                  {r}));
-}*/
+                                  {dst, src}));
+}
 
-// TODO({2996): Not yet implemented in libc++.
-/*consteval auto reference_converts_from_temporary(info r) -> bool {
-  return extract<bool>(substitute(^^reference_converts_from_temporary_v, {r}));
-}*/
+consteval auto reference_converts_from_temporary(info dst, info src) -> bool {
+  return extract<bool>(substitute(^^reference_converts_from_temporary_v,
+                                  {dst, src}));
+}
 
 consteval auto rank(info r) -> size_t {
   return extract<size_t>(substitute(^^rank_v, {r}));
@@ -1846,6 +1861,10 @@ consteval auto is_base_of_type(info r, info s) -> bool {
   return extract<bool>(substitute(^^is_base_of_v, {r, s}));
 }
 
+consteval auto is_virtual_base_of_type(info base, info derived) -> bool {
+  return extract<bool>(substitute(^^is_virtual_base_of_v, {base, derived}));
+}
+
 consteval auto is_convertible_type(info r, info s) -> bool {
   return extract<bool>(substitute(^^is_convertible_v, {r, s}));
 }
@@ -1854,20 +1873,31 @@ consteval auto is_nothrow_convertible_type(info r, info s) -> bool {
   return extract<bool>(substitute(^^is_nothrow_convertible_v, {r, s}));
 }
 
-// TODO(P2996): Not yet implemented in libc++.
-/*consteval auto is_layout_compatible_type(info r, info s) -> bool {
-  return extract<bool>(substitute(^^is_layout_compatible_v, {r, s}));
-}*/
+// libc++ does not provide std::is_layout_compatible or
+// std::is_pointer_interconvertible_base_of; wrap the compiler builtins in
+// variable templates so these can be substituted like the other traits.
+namespace detail {
+template <class _Tp, class _Up>
+inline constexpr bool __is_layout_compatible_v = __is_layout_compatible(_Tp, _Up);
 
-// TODO(P2996): Not yet implemented in libc++.
-/*consteval auto is_pointer_interconvertible_base_of_type(info r,
-                                                        info s) -> bool {
-  return extract<bool>(substitute(^^is_pointer_interconvertible_base_of_v,
-                                  {r, s}));
-}*/
+template <class _Base, class _Derived>
+inline constexpr bool __is_pointer_interconvertible_base_of_v =
+    __is_pointer_interconvertible_base_of(_Base, _Derived);
+}  // namespace detail
+
+consteval auto is_layout_compatible_type(info r, info s) -> bool {
+  return extract<bool>(substitute(^^detail::__is_layout_compatible_v, {r, s}));
+}
+
+consteval auto is_pointer_interconvertible_base_of_type(info base,
+                                                        info derived) -> bool {
+  return extract<bool>(
+      substitute(^^detail::__is_pointer_interconvertible_base_of_v,
+                 {base, derived}));
+}
 
 template <reflection_range R = initializer_list<info>>
-consteval auto is_invocable_type(info type, R &&args) {
+consteval auto is_invocable_type(info type, R &&args) -> bool {
   vector<info> targs(from_range, args);
   targs.insert(targs.begin(), type);
 
@@ -1875,7 +1905,8 @@ consteval auto is_invocable_type(info type, R &&args) {
 }
 
 template <reflection_range R = initializer_list<info>>
-consteval auto is_invocable_r_type(info result, info type, R &&args) {
+consteval auto is_invocable_r_type(info result, info type,
+                                   R &&args) -> bool {
   vector<info> targs(from_range, args);
   targs.insert(targs.begin(), type);
   targs.insert(targs.begin(), result);
@@ -1884,7 +1915,7 @@ consteval auto is_invocable_r_type(info result, info type, R &&args) {
 }
 
 template <reflection_range R = initializer_list<info>>
-consteval auto is_nothrow_invocable_type(info type, R &&args) {
+consteval auto is_nothrow_invocable_type(info type, R &&args) -> bool {
   vector<info> targs(from_range, args);
   targs.insert(targs.begin(), type);
 
@@ -1893,7 +1924,7 @@ consteval auto is_nothrow_invocable_type(info type, R &&args) {
 
 template <reflection_range R = initializer_list<info>>
 consteval auto is_nothrow_invocable_r_type(info result, info type,
-                                           R &&args) {
+                                           R &&args) -> bool {
   vector<info> targs(from_range, args);
   targs.insert(targs.begin(), type);
   targs.insert(targs.begin(), result);
@@ -2061,7 +2092,12 @@ consteval auto parameters_of(info r) -> vector<info> {
   return vector<info>{rng.begin(), rng.end()};
 }
 
-consteval auto has_ellipsis_parameter(info r) -> bool {
+// Returns whether the reflected function or function type is a vararg
+// function ([dcl.fct]); false for any other reflection.
+consteval auto is_vararg_function(info r) -> bool {
+  if (!is_function(r) && !(is_type(r) && is_function_type(r)))
+    return false;
+
   return __metafunction(detail::__metafn_has_ellipsis_parameter, r);
 }
 
@@ -2099,18 +2135,22 @@ consteval auto annotations_of(info r) -> vector<info> {
   return vector<info>{rng.begin(), rng.end()};
 }
 
-consteval auto annotations_of(info r, info ty) -> vector<info> {
-  if (!is_type(ty))
+// Returns the annotations of 'item' whose type, ignoring top-level const, is
+// the type represented by 'type' ([meta.reflection.annotation]).
+consteval auto annotations_of_with_type(info item, info type) -> vector<info> {
+  if (!is_type(type))
     throw "Expected a reflection of a type";
+  if (!is_complete_type(type))
+    throw "Expected a reflection of a complete type";
 
-  return __filtered(annotations_of(r), [=](info annot) {
-    return remove_const(type_of(annot)) == remove_const(ty);
+  return __filtered(annotations_of(item), [=](info annot) {
+    return remove_const(type_of(annot)) == remove_const(type);
   });
 }
 
 template<typename T>
 consteval optional<T> annotation_of_type(info r) {
-  auto v = annotations_of(r, ^^T);
+  auto v = annotations_of_with_type(r, ^^T);
   optional<T> result{};
   for (info a: v) {
     if (result.has_value()) {
@@ -2332,29 +2372,39 @@ consteval auto reflect_invoke(info target, R1 &&targs, R2 &&args) -> info {
 }
 
 
-// Representation of a data member which may be passed to 'data_member_spec'.
-struct data_member_options {
-  struct name_type {
-    bool is_u8;
-    u8string u8;
-    string s;
+struct data_member_options;
+consteval auto data_member_spec(info member_type,
+                                data_member_options options) -> info;
 
+// Representation of a data member which may be passed to 'data_member_spec'
+// ([meta.reflection.define.aggregate]).
+struct data_member_options {
+  // Exposition-only in the standard: accepts either an ordinary or a UTF-8
+  // string-like argument. Its contents are only readable by data_member_spec.
+  struct name_type {
     template <typename T> requires constructible_from<u8string, T>
     consteval name_type(T &&in) : is_u8(true), u8((T&&)in) {}
 
     template <typename T> requires constructible_from<string, T>
     consteval name_type(T &&in) : is_u8(false), s((T&&)in) {}
 
-    private:
+  private:
+    friend consteval auto data_member_spec(info, data_member_options) -> info;
+
+    bool is_u8;
+    u8string u8;
+    string s;
+
+    // Makes name_type (and hence data_member_options) a consteval-only type.
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-private-field"
-      info unused = ^^::;
+    info unused = ^^::;
 #pragma clang diagnostic pop
   };
 
   optional<name_type> name = nullopt;
   optional<int> alignment = nullopt;
-  optional<int> width = nullopt;
+  optional<int> bit_width = nullopt;
 #if __has_feature(attribute_reflection)
   [[deprecated("Use .attributes = { ^^[[no_unique_address]] }")]] bool no_unique_address = false;
   vector<meta::info> attributes = {};
@@ -2426,7 +2476,7 @@ consteval auto data_member_spec(info member_type,
 
   bool has_name = options.name.has_value();
   int alignment = options.alignment.value_or(0);
-  int width = options.width.value_or(0);
+  int width = options.bit_width.value_or(0);
   // 'no_unique_address' is intentionally deprecated in favor of
   // '.attributes = { ^^[[no_unique_address]] }', but is still honored here for
   // backward compatibility; suppress the deprecation warning at this read site.
@@ -2437,15 +2487,16 @@ consteval auto data_member_spec(info member_type,
 
   if (width) {
     if (alignment)
-      throw "Cannot specify both width and alignment for data member";
+      throw "Cannot specify both bit_width and alignment for data member";
     if (no_unique_address)
-      throw "Cannot specify both width and no_unique_address for data member";
+      throw "Cannot specify both bit_width and no_unique_address for data "
+            "member";
     if (width < 0)
-      throw "Cannot specify a negative width for data member";
+      throw "Cannot specify a negative bit_width for data member";
     if (!is_integral_type(member_type) && !is_enum_type(member_type))
       throw "Bit field must have integral or enumeration type";
   } else {
-    if (options.width.has_value() && has_name)
+    if (options.bit_width.has_value() && has_name)
       throw "Bit-fields of zero width must be unnamed";
   }
 
@@ -2463,7 +2514,7 @@ consteval auto data_member_spec(info member_type,
                             member_type,
                             !s.empty(), s.size(), ^^const char8_t, s.data(),
                             options.alignment.has_value(), alignment,
-                            options.width.has_value(), width,
+                            options.bit_width.has_value(), width,
                             no_unique_address,
 #if __has_feature(attribute_reflection)
                             options.attributes.size(), options.attributes.data()
@@ -2477,7 +2528,7 @@ consteval auto data_member_spec(info member_type,
                             member_type,
                             !s.empty(), s.size(), ^^const char, s.data(),
                             options.alignment.has_value(), alignment,
-                            options.width.has_value(), width,
+                            options.bit_width.has_value(), width,
                             no_unique_address,
 #if __has_feature(attribute_reflection)
                             options.attributes.size(), options.attributes.data()
@@ -2491,7 +2542,7 @@ consteval auto data_member_spec(info member_type,
       member_type,
       false, 0, ^^const char, "",
       options.alignment.has_value(), alignment,
-      options.width.has_value(), width,
+      options.bit_width.has_value(), width,
       no_unique_address,
 #if __has_feature(attribute_reflection)
       options.attributes.size(), options.attributes.data()
@@ -2599,6 +2650,20 @@ consteval auto nonstatic_data_members_of(info r) -> vector<info> {
 consteval auto has_complete_definition(info r) -> bool {
   return __metafunction(detail::__metafn_has_complete_definition, r);
 }
+
+#if __has_feature(parameter_reflection)
+[[deprecated("renamed to 'is_vararg_function' in P4156R0")]]
+consteval auto has_ellipsis_parameter(info r) -> bool {
+  return is_vararg_function(r);
+}
+#endif  // __has_feature(parameter_reflection)
+
+#if __has_feature(annotation_attributes)
+[[deprecated("renamed to 'annotations_of_with_type' in P3394R4")]]
+consteval auto annotations_of(info item, info type) -> vector<info> {
+  return annotations_of_with_type(item, type);
+}
+#endif  // __has_feature(annotation_attributes)
 
 namespace __define_static {
 
