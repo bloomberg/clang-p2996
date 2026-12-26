@@ -66,6 +66,7 @@ set(LIBCXX_MODULE_STD_SOURCES
   std/mdspan.inc
   std/memory.inc
   std/memory_resource.inc
+  std/meta.inc
   std/mutex.inc
   std/new.inc
   std/numbers.inc
