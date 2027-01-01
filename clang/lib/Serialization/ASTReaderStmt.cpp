@@ -569,6 +569,7 @@ void ASTStmtReader::VisitCXXExpansionStmt(CXXExpansionStmt *S) {
   S->SubStmts[CXXExpansionStmt::SIZE] = Record.readStmt();
   S->SubStmts[CXXExpansionStmt::BODY] = Record.readStmt();
 
+  S->Expansions = nullptr;
   if (unsigned NumExpansions = Record.readUInt32(); NumExpansions > 0) {
     Stmt **Expansions = new (Record.getContext()) Stmt *[NumExpansions];
     for (size_t k = 0; k < NumExpansions; ++k)
